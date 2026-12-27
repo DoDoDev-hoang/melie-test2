@@ -26,6 +26,8 @@ const menuLinks = document.querySelectorAll(".top-menu a");
 const topMenu = document.querySelector(".top-menu");
 const menuToggle = document.querySelector(".top-menu__toggle");
 
+topMenu.classList.add("is-home");
+
 menuToggle.addEventListener("click", () => {
   const isOpen = topMenu.classList.toggle("is-open");
   menuToggle.setAttribute("aria-expanded", String(isOpen));
@@ -111,6 +113,8 @@ const sectionObserver = new IntersectionObserver(
     scene.style.gridTemplateRows = isHome
       ? "25% 50% 25%"
       : "10% 80% 10%";
+
+    topMenu.classList.toggle("is-home", isHome);
 
     menuLinks.forEach((link) => {
       link.removeAttribute("aria-current");
