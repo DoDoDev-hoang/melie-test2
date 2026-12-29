@@ -10,6 +10,25 @@ html {
   color-scheme: light;
 }
 
+body {
+  color-scheme: light;
+  background-color: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root,
+  html,
+  body {
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    background-color: #ffffff;
+    color: #171717;
+  }
+}
+
 @font-face {
   font-family: "Melie Script MT";
   src: local("Script MT Bold"), local("Script MT");
@@ -1382,5 +1401,12 @@ body {
   .top-menu__toggle,
   .top-menu a {
     will-change: transform;
+  }
+
+  .reviews-images img {
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: none;
   }
 }
