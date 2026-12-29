@@ -33,7 +33,7 @@ function startAnimation() {
         scene.classList.remove("is-first-opening");
         scene.classList.remove("is-covering");
         scene.classList.add("is-opening");
-        scene.style.gridTemplateRows = "";
+        applyRows();
       }, 2500);
     });
   });
@@ -116,16 +116,6 @@ document.querySelectorAll(".copy-value").forEach((value) => {
 
 const scrollSections = document.querySelectorAll(".scroll-section");
 
-document.addEventListener("wheel", (event) => {
-  if (reviewsViewport && reviewsViewport.contains(event.target)) return;
-  event.preventDefault();
-}, { passive: false });
-
-document.addEventListener("touchmove", (event) => {
-  if (reviewsViewport && reviewsViewport.contains(event.target)) return;
-  event.preventDefault();
-}, { passive: false });
-
 let ready = false;
 
 const sectionObserver = new IntersectionObserver(
@@ -175,44 +165,112 @@ window.addEventListener("pageshow", () => {
   ready = true;
 });
 
-// Reviews auto-scroll carousel — steps through each review, waits, then next
 const reviewsViewport = document.querySelector(".reviews-viewport");
+const reviewsModeQuery = window.matchMedia("(max-width: 700px)");
+let isHorizontal = !reviewsModeQuery.matches;
+
 if (reviewsViewport) {
   const reviewsImages = reviewsViewport.querySelector(".reviews-images");
   const reviewItems = reviewsImages ? reviewsImages.querySelectorAll("img") : [];
-  const WAIT_MS = 3000;
+  const WAIT_MS = 3500;
+
   let currentIndex = 0;
   let paused = false;
-  let pauseUntil = 0;
   let pauseTimer;
   let dragging = false;
-  let lastX = 0;
+  let lastPos = 0;
   let programmatic = false;
+  let scrollEndTimer;
+
+  function applyMode() {
+    const nextHorizontal = !reviewsModeQuery.matches;
+    if (nextHorizontal === isHorizontal) return;
+    isHorizontal = nextHorizontal;
+
+    if (isHorizontal) {
+      reviewsImages.style.flexDirection = "";
+      reviewsImages.style.gap = "20px";
+      reviewsImages.style.width = "max-content";
+      reviewsImages.style.alignItems = "";
+    } else {
+      reviewsImages.style.flexDirection = "column";
+      reviewsImages.style.gap = "0";
+      reviewsImages.style.width = "100%";
+      reviewsImages.style.alignItems = "stretch";
+    }
+
+    markActive(currentIndex);
+    scrollToIndex(currentIndex);
+  }
+
+  reviewsModeQuery.addEventListener("change", applyMode);
+  window.addEventListener("resize", applyMode);
+  window.addEventListener("orientationchange", () => {
+    setTimeout(applyMode, 150);
+  });
+
+  function imgContentTop(img) {
+    const r = img.getBoundingClientRect();
+    const v = reviewsViewport.getBoundingClientRect();
+    return r.top - v.top + reviewsViewport.scrollTop;
+  }
+
+  function imgContentLeft(img) {
+    const r = img.getBoundingClientRect();
+    const v = reviewsViewport.getBoundingClientRect();
+    return r.left - v.left + reviewsViewport.scrollLeft;
+  }
+
+  const scrollPos = () => (isHorizontal ? reviewsViewport.scrollLeft : reviewsViewport.scrollTop);
+  const posOf = (img) => (isHorizontal ? imgContentLeft(img) : imgContentTop(img));
 
   function nearestIndex() {
-    const scrollLeft = reviewsViewport.scrollLeft;
+    const pos = scrollPos();
+    const center = pos + (isHorizontal ? reviewsViewport.clientWidth : reviewsViewport.clientHeight) / 2;
     let best = 0;
     let bestDist = Infinity;
     reviewItems.forEach((img, i) => {
-      const d = Math.abs(img.offsetLeft - scrollLeft);
+      const p = posOf(img);
+      const c = p + (isHorizontal ? img.offsetWidth : img.offsetHeight) / 2;
+      const d = Math.abs(c - center);
       if (d < bestDist) { bestDist = d; best = i; }
     });
     return best;
   }
 
+  function markActive(index) {
+    reviewItems.forEach((img, i) => img.classList.toggle("selected", i === index));
+    currentIndex = index;
+  }
+
   function scrollToIndex(index) {
     if (!reviewItems[index]) return;
-    currentIndex = index;
-    const targetLeft = reviewItems[index].offsetLeft;
     programmatic = true;
-    reviewsViewport.scrollTo({ left: targetLeft, behavior: "smooth" });
-    setTimeout(() => { programmatic = false; }, 600);
+    const img = reviewItems[index];
+
+    if (isHorizontal) {
+      const delta = imgContentLeft(img) + img.offsetWidth / 2 - reviewsViewport.clientWidth / 2;
+      reviewsViewport.scrollTo({ left: delta, behavior: "smooth" });
+    } else {
+      const delta = imgContentTop(img) + img.offsetHeight / 2 - reviewsViewport.clientHeight / 2;
+      reviewsViewport.scrollTo({ top: delta, behavior: "smooth" });
+    }
+
+    markActive(index);
+    setTimeout(() => { programmatic = false; }, 700);
+  }
+
+  function stepBy(step) {
+    const delta = (isHorizontal ? reviewsViewport.clientWidth : reviewsViewport.clientHeight) * 0.30;
+    reviewsViewport.scrollBy({
+      left: isHorizontal ? (step > 0 ? delta : -delta) : 0,
+      top: isHorizontal ? 0 : (step > 0 ? delta : -delta),
+    });
   }
 
   function nextReview() {
     if (paused || dragging || programmatic) return;
-    currentIndex = (currentIndex + 1) % reviewItems.length;
-    scrollToIndex(currentIndex);
+    scrollToIndex((currentIndex + 1) % reviewItems.length);
     scheduleNext();
   }
 
@@ -227,7 +285,6 @@ if (reviewsViewport) {
 
   function pause() {
     paused = true;
-    pauseUntil = Date.now() + 4000;
     clearTimeout(pauseTimer);
     pauseTimer = setTimeout(() => {
       paused = false;
@@ -235,61 +292,80 @@ if (reviewsViewport) {
     }, 4000);
   }
 
-  reviewsViewport.addEventListener("wheel", pause, { passive: true });
-  reviewsViewport.addEventListener("touchstart", pause, { passive: true });
-  reviewsViewport.addEventListener("click", (event) => {
+  reviewsViewport.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const dir = event.deltaY > 0 ? 1 : -1;
+    stepBy(dir);
     pause();
-    const img = event.target.closest("img");
-    if (img && reviewItems.length) {
-      reviewItems.forEach((i) => i.classList.remove("selected"));
-      img.classList.add("selected");
-      currentIndex = Array.from(reviewItems).indexOf(img);
-    }
-  });
+  }, { passive: false });
+
+  reviewsViewport.addEventListener("dragstart", (event) => event.preventDefault());
+  reviewsViewport.addEventListener("touchstart", pause, { passive: true });
 
   reviewsViewport.addEventListener("pointerdown", (event) => {
     pause();
+    if (event.pointerType !== "mouse") return;
     dragging = true;
-    lastX = event.clientX;
+    lastPos = isHorizontal ? event.clientX : event.clientY;
   }, { passive: true });
 
   reviewsViewport.addEventListener("pointermove", (event) => {
-    if (!dragging) return;
-    const delta = lastX - event.clientX;
-    lastX = event.clientX;
-    reviewsViewport.scrollLeft += delta;
+    if (!dragging || event.pointerType !== "mouse") return;
+    const pos = isHorizontal ? event.clientX : event.clientY;
+    const delta = lastPos - pos;
+    lastPos = pos;
+    if (isHorizontal) reviewsViewport.scrollLeft += delta;
+    else reviewsViewport.scrollTop += delta;
   }, { passive: true });
 
-  reviewsViewport.addEventListener("pointerup", () => {
+  reviewsViewport.addEventListener("pointerup", (event) => {
+    if (event.pointerType !== "mouse") return;
     dragging = false;
-    currentIndex = nearestIndex();
   });
-  reviewsViewport.addEventListener("pointercancel", () => {
+  reviewsViewport.addEventListener("pointercancel", (event) => {
+    if (event.pointerType !== "mouse") return;
     dragging = false;
-    currentIndex = nearestIndex();
   });
 
   reviewsViewport.addEventListener("scroll", () => {
-    if (paused || programmatic || dragging) return;
-    const currentLeft = reviewItems[currentIndex]?.offsetLeft ?? 0;
-    const manual = reviewsViewport.scrollLeft - currentLeft;
-    if (Math.abs(manual) > 8) {
-      pause();
-    }
+    clearTimeout(pauseTimer);
+    clearTimeout(scrollEndTimer);
+    scrollEndTimer = setTimeout(() => {
+      const nearest = nearestIndex();
+      if (nearest !== currentIndex) {
+        currentIndex = nearest;
+        markActive(nearest);
+      }
+      paused = false;
+      scheduleNext();
+    }, 300);
   }, { passive: true });
 
   reviewsViewport.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+    const back = event.key === "ArrowUp" || event.key === "ArrowLeft";
+    if (!forward && !back) return;
     event.preventDefault();
     reviewsViewport.focus({ preventScroll: true });
-    const step = Math.min(reviewsViewport.clientWidth * 0.8, 320);
-    reviewsViewport.scrollBy({
-      left: event.key === "ArrowRight" ? step : -step,
-      behavior: "smooth",
-    });
+    stepBy(forward ? 1 : -1);
     pause();
   });
 
-  scrollToIndex(0);
-  startLoop();
+  // Wait for images to load so centering uses correct dimensions
+  if (reviewItems.every((img) => img.complete)) {
+    scrollToIndex(0);
+    startLoop();
+  } else {
+    let loaded = 0;
+    reviewItems.forEach((img) => {
+      img.addEventListener("load", () => {
+        loaded++;
+        if (loaded === reviewItems.length) {
+          scrollToIndex(0);
+          startLoop();
+        }
+      }, { once: true });
+    });
+  }
 }
+
