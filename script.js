@@ -171,7 +171,7 @@ let isHorizontal = !reviewsModeQuery.matches;
 
 if (reviewsViewport) {
   const reviewsImages = reviewsViewport.querySelector(".reviews-images");
-  const reviewItems = reviewsImages ? reviewsImages.querySelectorAll("img") : [];
+  const reviewItems = Array.from(reviewsImages ? reviewsImages.querySelectorAll("img") : []);
   const WAIT_MS = 3500;
 
   let currentIndex = 0;
@@ -351,21 +351,48 @@ if (reviewsViewport) {
     pause();
   });
 
-  // Wait for images to load so centering uses correct dimensions
-  if (reviewItems.every((img) => img.complete)) {
-    scrollToIndex(0);
-    startLoop();
+  // Start autoscroll once images are ready so centering uses correct dimensions.
+  let loadedCount = 0;
+  let started = false;
+  function startIfNeeded() {
+    if (started) return;
+    if (reviewItems.every((img) => img.complete) || loadedCount >= reviewItems.length) {
+      started = true;
+      scrollToIndex(0);
+      startLoop();
+    }
+  }
+
+  if (reviewItems.length > 0 && reviewItems.every((img) => img.complete)) {
+    startIfNeeded();
   } else {
-    let loaded = 0;
     reviewItems.forEach((img) => {
       img.addEventListener("load", () => {
-        loaded++;
-        if (loaded === reviewItems.length) {
-          scrollToIndex(0);
-          startLoop();
-        }
+        loadedCount++;
+        startIfNeeded();
       }, { once: true });
     });
+    // Fallback: start after a short delay if still incomplete
+    setTimeout(() => startIfNeeded(), 1500);
+  }
+
+  // Restart/ensure autoscroll runs when the review section is visible
+  if ("IntersectionObserver" in window) {
+    const reviewsSection = document.getElementById("reviews");
+    if (reviewsSection) {
+      const sectionObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              paused = false;
+              startLoop();
+            }
+          });
+        },
+        { threshold: 0.2 },
+      );
+      sectionObserver.observe(reviewsSection);
+    }
   }
 }
 
